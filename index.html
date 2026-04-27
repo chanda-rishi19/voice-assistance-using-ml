@@ -1,0 +1,1391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Nova ML — Voice Assistant</title>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:       #040812;
+  --s1:       #080f22;
+  --s2:       #0d1630;
+  --s3:       #111e3a;
+  --blue:     #4fc3f7;
+  --cyan:     #00e5ff;
+  --green:    #00ff88;
+  --amber:    #fbbf24;
+  --pink:     #f472b6;
+  --red:      #f87171;
+  --text:     #e2e8f0;
+  --muted:    #4a5568;
+  --dimmed:   #718096;
+  --border:   rgba(255,255,255,0.05);
+  --b-blue:   rgba(79,195,247,0.2);
+  --b-cyan:   rgba(0,229,255,0.25);
+  --b-green:  rgba(0,255,136,0.2);
+  --b-amber:  rgba(251,191,36,0.2);
+}
+*{margin:0;padding:0;box-sizing:border-box;}
+html{scroll-behavior:smooth;}
+ 
+body{
+  background:var(--bg);
+  color:var(--text);
+  font-family:'Syne',sans-serif;
+  min-height:100vh;
+  overflow-x:hidden;
+}
+ 
+/* ── GRID BG ─────────────────────────────── */
+body::before{
+  content:'';
+  position:fixed;inset:0;
+  background-image:
+    linear-gradient(rgba(79,195,247,0.03) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(79,195,247,0.03) 1px,transparent 1px);
+  background-size:40px 40px;
+  pointer-events:none;
+  z-index:0;
+}
+ 
+/* ── LAYOUT ──────────────────────────────── */
+.app{
+  position:relative;z-index:1;
+  display:grid;
+  grid-template-rows:56px 1fr;
+  min-height:100vh;
+}
+ 
+/* Header */
+.header{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:0 1.5rem;
+  border-bottom:1px solid var(--border);
+  background:rgba(4,8,18,0.8);
+  backdrop-filter:blur(12px);
+  position:sticky;top:0;z-index:50;
+}
+.header-left{display:flex;align-items:center;gap:1rem;}
+.logo{
+  font-weight:800;font-size:1.1rem;letter-spacing:-0.02em;
+  background:linear-gradient(90deg,var(--cyan),var(--blue));
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;
+}
+.model-chip{
+  font-family:'Space Mono',monospace;font-size:0.65rem;
+  padding:0.2rem 0.7rem;border-radius:20px;
+  border:1px solid var(--b-amber);color:var(--amber);
+  background:rgba(251,191,36,0.06);
+  display:flex;align-items:center;gap:0.4rem;
+}
+.chip-dot{width:5px;height:5px;border-radius:50%;background:var(--amber);}
+.chip-dot.ready{background:var(--green);box-shadow:0 0 6px var(--green);}
+.header-right{display:flex;align-items:center;gap:0.75rem;}
+.acc-badge{
+  font-family:'Space Mono',monospace;font-size:0.68rem;
+  color:var(--green);background:rgba(0,255,136,0.06);
+  border:1px solid var(--b-green);border-radius:20px;
+  padding:0.2rem 0.7rem;opacity:0;transition:opacity 0.4s;
+}
+.acc-badge.show{opacity:1;}
+.api-pill{
+  display:flex;align-items:center;gap:0.4rem;
+  background:var(--s1);border:1px solid var(--border);
+  border-radius:20px;padding:0.25rem 0.35rem 0.25rem 0.75rem;
+}
+.api-pill input{
+  background:none;border:none;outline:none;
+  font-family:'Space Mono',monospace;font-size:0.65rem;
+  color:var(--dimmed);width:140px;
+}
+.api-pill input::placeholder{color:var(--muted);}
+.api-pill button{
+  background:var(--s2);border:1px solid var(--border);
+  border-radius:20px;padding:0.2rem 0.65rem;
+  font-family:'Syne',sans-serif;font-size:0.65rem;
+  color:var(--dimmed);cursor:pointer;transition:all 0.2s;
+}
+.api-pill button:hover{border-color:var(--b-cyan);color:var(--cyan);}
+ 
+/* Main 3-col */
+.main{
+  display:grid;
+  grid-template-columns:280px 1fr 280px;
+  gap:0;
+  min-height:0;
+}
+@media(max-width:1100px){
+  .main{grid-template-columns:240px 1fr;}
+  .panel-right{display:none;}
+}
+@media(max-width:760px){
+  .main{grid-template-columns:1fr;}
+  .panel-left{display:none;}
+}
+ 
+/* Panels */
+.panel{
+  border-right:1px solid var(--border);
+  overflow-y:auto;
+  padding:1.25rem;
+  display:flex;flex-direction:column;gap:1.25rem;
+}
+.panel:last-child{border-right:none;border-left:1px solid var(--border);}
+.panel::-webkit-scrollbar{width:3px;}
+.panel::-webkit-scrollbar-track{background:transparent;}
+.panel::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px;}
+ 
+.panel-label{
+  font-family:'Space Mono',monospace;font-size:0.62rem;
+  letter-spacing:0.12em;text-transform:uppercase;
+  color:var(--muted);margin-bottom:0.5rem;
+}
+ 
+/* Cards inside panels */
+.pcard{
+  background:var(--s1);border:1px solid var(--border);
+  border-radius:10px;padding:1rem;
+}
+.pcard-title{
+  font-family:'Space Mono',monospace;font-size:0.68rem;
+  color:var(--blue);letter-spacing:0.08em;text-transform:uppercase;
+  margin-bottom:0.75rem;
+  display:flex;align-items:center;gap:0.5rem;
+}
+.pcard-title::before{
+  content:'';width:6px;height:6px;border-radius:50%;
+  background:var(--blue);flex-shrink:0;
+}
+ 
+/* ── ARCHITECTURE VIZ ───────────────────── */
+.arch-layers{display:flex;flex-direction:column;gap:6px;}
+.arch-layer{
+  display:flex;align-items:center;gap:0.5rem;
+  padding:6px 10px;border-radius:6px;
+  border-left:2px solid;
+  background:rgba(255,255,255,0.02);
+}
+.arch-layer.input{border-color:var(--blue);}
+.arch-layer.dense{border-color:var(--cyan);}
+.arch-layer.dropout{border-color:var(--amber);}
+.arch-layer.output{border-color:var(--green);}
+.arch-layer-name{
+  font-family:'Space Mono',monospace;font-size:0.65rem;
+  color:var(--text);flex:1;
+}
+.arch-layer-detail{
+  font-family:'Space Mono',monospace;font-size:0.6rem;
+  color:var(--muted);
+}
+ 
+/* ── TRAINING CHART ─────────────────────── */
+.train-meta{
+  display:grid;grid-template-columns:1fr 1fr;gap:6px;
+  margin-bottom:0.6rem;
+}
+.train-stat{
+  background:var(--s2);border-radius:6px;padding:0.4rem 0.6rem;
+  text-align:center;
+}
+.train-stat-label{
+  font-family:'Space Mono',monospace;font-size:0.58rem;
+  color:var(--muted);margin-bottom:2px;
+}
+.train-stat-val{
+  font-family:'Space Mono',monospace;font-size:0.82rem;font-weight:700;
+}
+.epoch-progress{
+  height:3px;background:var(--s3);border-radius:2px;
+  margin-bottom:0.75rem;overflow:hidden;
+}
+.epoch-bar{
+  height:100%;background:linear-gradient(90deg,var(--blue),var(--cyan));
+  border-radius:2px;width:0%;transition:width 0.1s;
+}
+canvas#trainChart{
+  width:100%;height:90px;border-radius:6px;
+  background:var(--s2);display:block;
+}
+ 
+/* ── VOCAB STATS ─────────────────────────── */
+.vocab-row{
+  display:flex;justify-content:space-between;align-items:center;
+  padding:4px 0;border-bottom:1px solid var(--border);
+}
+.vocab-row:last-child{border-bottom:none;}
+.vocab-key{font-family:'Space Mono',monospace;font-size:0.65rem;color:var(--dimmed);}
+.vocab-val{font-family:'Space Mono',monospace;font-size:0.7rem;font-weight:700;color:var(--blue);}
+ 
+/* ── CENTER PANEL ────────────────────────── */
+.center{padding:1.5rem;display:flex;flex-direction:column;align-items:center;gap:1.5rem;}
+ 
+/* Orb */
+.orb-zone{position:relative;display:flex;flex-direction:column;align-items:center;gap:1rem;}
+.orb-rings{position:absolute;inset:-24px;pointer-events:none;}
+.ring{position:absolute;border-radius:50%;border:1px solid;}
+.ring-1{inset:0;border-color:rgba(0,229,255,0.15);animation:spin 10s linear infinite;}
+.ring-2{inset:-16px;border-color:rgba(79,195,247,0.1);animation:spin 18s linear infinite reverse;border-style:dashed;}
+.ring-3{inset:-32px;border-color:rgba(0,255,136,0.05);animation:spin 26s linear infinite;}
+@keyframes spin{to{transform:rotate(360deg);}}
+ 
+.pulse-wrap{position:absolute;inset:0;pointer-events:none;}
+.pr{position:absolute;inset:0;border-radius:50%;border:1.5px solid var(--cyan);opacity:0;}
+.pr:nth-child(1){animation:pout 2.4s ease-out infinite;}
+.pr:nth-child(2){animation:pout 2.4s ease-out 0.8s infinite;}
+.pr:nth-child(3){animation:pout 2.4s ease-out 1.6s infinite;}
+@keyframes pout{0%{transform:scale(1);opacity:0.6;}100%{transform:scale(2.4);opacity:0;}}
+.pulse-wrap.off .pr{animation-play-state:paused;opacity:0;}
+ 
+.orb{
+  width:190px;height:190px;border-radius:50%;
+  border:none;cursor:pointer;
+  background:radial-gradient(circle at 30% 30%,#1a2850,#060e22);
+  box-shadow:0 0 0 1px rgba(0,229,255,0.15),0 0 40px rgba(0,229,255,0.08),inset 0 0 40px rgba(0,0,0,0.6);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;
+  transition:box-shadow 0.35s,transform 0.1s;position:relative;z-index:2;
+}
+.orb:hover{box-shadow:0 0 0 1px rgba(0,229,255,0.3),0 0 60px rgba(0,229,255,0.15),inset 0 0 40px rgba(0,0,0,0.6);}
+.orb:active{transform:scale(0.97);}
+.orb.locked{opacity:0.4;cursor:not-allowed;}
+.orb.listening{
+  box-shadow:0 0 0 2px var(--cyan),0 0 70px rgba(0,229,255,0.3),inset 0 0 40px rgba(0,229,255,0.04);
+  animation:breathe 2s ease-in-out infinite;
+}
+.orb.speaking{box-shadow:0 0 0 2px var(--pink),0 0 70px rgba(244,114,182,0.3),inset 0 0 40px rgba(244,114,182,0.04);}
+.orb.thinking{box-shadow:0 0 0 2px var(--amber),0 0 70px rgba(251,191,36,0.25),inset 0 0 40px rgba(251,191,36,0.04);}
+@keyframes breathe{0%,100%{transform:scale(1);}50%{transform:scale(1.03);}}
+.orb-label{
+  font-family:'Space Mono',monospace;font-size:0.6rem;
+  letter-spacing:0.1em;text-transform:uppercase;
+  color:var(--muted);transition:color 0.3s;
+}
+.orb.listening .orb-label{color:var(--cyan);}
+.orb.speaking .orb-label{color:var(--pink);}
+.orb.thinking .orb-label{color:var(--amber);}
+ 
+/* Waveform bars */
+.wavebars{
+  display:flex;align-items:center;gap:3px;height:50px;
+  opacity:0;transition:opacity 0.3s;
+}
+.wavebars.on{opacity:1;}
+.wb{width:3px;border-radius:2px;background:var(--cyan);height:3px;transition:background 0.2s;}
+.wb.pink{background:var(--pink);}
+ 
+/* Transcript pill */
+.tx-pill{
+  background:var(--s2);border:1px solid var(--b-cyan);
+  border-radius:100px;padding:0.5rem 1.25rem;
+  font-family:'Space Mono',monospace;font-size:0.75rem;color:var(--cyan);
+  min-width:240px;text-align:center;min-height:36px;
+  display:flex;align-items:center;justify-content:center;
+  opacity:0;transform:translateY(6px);transition:all 0.3s;
+}
+.tx-pill.show{opacity:1;transform:translateY(0);}
+ 
+/* Controls bar */
+.ctrl-row{display:flex;align-items:center;gap:0.6rem;flex-wrap:wrap;justify-content:center;}
+.cbtn{
+  background:var(--s1);border:1px solid var(--border);
+  border-radius:50px;padding:0.45rem 1rem;
+  color:var(--dimmed);font-family:'Syne',sans-serif;font-size:0.75rem;
+  cursor:pointer;transition:all 0.2s;display:flex;align-items:center;gap:0.35rem;
+}
+.cbtn:hover{border-color:var(--b-cyan);color:var(--text);background:var(--s2);}
+.cbtn.on{border-color:var(--b-cyan);color:var(--cyan);background:rgba(0,229,255,0.05);}
+ 
+/* Text input */
+.text-row{display:flex;gap:0.5rem;width:100%;max-width:600px;}
+.tinput{
+  flex:1;background:var(--s1);border:1px solid var(--border);
+  border-radius:50px;padding:0.6rem 1.2rem;
+  color:var(--text);font-family:'Syne',sans-serif;font-size:0.85rem;outline:none;
+  transition:border-color 0.2s;
+}
+.tinput:focus{border-color:var(--b-cyan);}
+.tinput::placeholder{color:var(--muted);}
+.sbtn{
+  background:linear-gradient(135deg,var(--cyan),var(--blue));
+  border:none;border-radius:50px;padding:0.6rem 1.25rem;
+  color:#040812;font-family:'Syne',sans-serif;font-size:0.82rem;font-weight:700;
+  cursor:pointer;transition:opacity 0.2s,transform 0.1s;
+}
+.sbtn:hover{opacity:0.88;}
+.sbtn:active{transform:scale(0.97);}
+ 
+/* Permission banner */
+.perm{
+  width:100%;max-width:600px;
+  background:rgba(251,191,36,0.06);
+  border:1px solid rgba(251,191,36,0.25);border-radius:10px;
+  padding:0.75rem 1rem;font-size:0.8rem;color:var(--amber);line-height:1.5;
+  display:flex;align-items:flex-start;gap:0.6rem;
+}
+.perm.hidden{display:none;}
+.perm strong{font-weight:700;}
+ 
+/* Conversation */
+.convo{width:100%;max-width:600px;}
+.convo-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem;}
+.convo-lbl{font-family:'Space Mono',monospace;font-size:0.62rem;color:var(--muted);letter-spacing:0.1em;text-transform:uppercase;}
+.clearbtn{
+  background:none;border:1px solid var(--border);border-radius:50px;
+  padding:0.2rem 0.65rem;color:var(--muted);font-family:'Space Mono',monospace;font-size:0.6rem;cursor:pointer;
+  transition:all 0.2s;
+}
+.clearbtn:hover{border-color:rgba(244,114,182,0.3);color:var(--pink);}
+.feed{display:flex;flex-direction:column;gap:0.85rem;max-height:380px;overflow-y:auto;padding-right:4px;}
+.feed::-webkit-scrollbar{width:3px;}
+.feed::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px;}
+ 
+.msg{display:flex;gap:0.6rem;animation:fadeup 0.3s ease forwards;}
+.msg.user{flex-direction:row-reverse;}
+@keyframes fadeup{from{opacity:0;transform:translateY(6px);}to{opacity:1;transform:translateY(0);}}
+.av{
+  width:28px;height:28px;border-radius:50%;flex-shrink:0;
+  display:flex;align-items:center;justify-content:center;font-size:12px;
+  border:1px solid var(--border);
+}
+.msg.user .av{background:linear-gradient(135deg,#0d1e44,#060e22);}
+.msg.assistant .av{background:linear-gradient(135deg,#1a0d30,#0a0618);}
+.bubble{
+  max-width:calc(100% - 80px);padding:0.7rem 0.9rem;
+  font-size:0.85rem;line-height:1.6;border-radius:14px;border:1px solid var(--border);
+}
+.msg.user .bubble{background:var(--s2);border-color:rgba(0,229,255,0.1);border-radius:14px 4px 14px 14px;}
+.msg.assistant .bubble{background:var(--s1);border-color:rgba(244,114,182,0.08);border-radius:4px 14px 14px 14px;color:var(--dimmed);}
+.msg-meta{font-family:'Space Mono',monospace;font-size:0.58rem;color:var(--muted);margin-top:0.3rem;padding:0 0.2rem;}
+.msg.user .msg-meta{text-align:right;}
+ 
+/* Intent tags on messages */
+.intent-tag{
+  display:inline-flex;align-items:center;gap:0.3rem;
+  font-family:'Space Mono',monospace;font-size:0.58rem;
+  padding:0.15rem 0.5rem;border-radius:20px;margin-top:0.35rem;
+  background:rgba(79,195,247,0.1);border:1px solid rgba(79,195,247,0.2);color:var(--blue);
+}
+.entity-tag{
+  display:inline-flex;align-items:center;gap:0.3rem;
+  font-family:'Space Mono',monospace;font-size:0.58rem;
+  padding:0.15rem 0.5rem;border-radius:20px;margin-top:0.35rem;margin-left:0.3rem;
+  background:rgba(0,255,136,0.08);border:1px solid rgba(0,255,136,0.2);color:var(--green);
+}
+ 
+.typing{display:flex;gap:4px;align-items:center;padding:2px 0;}
+.td{width:5px;height:5px;border-radius:50%;background:var(--pink);animation:tb 1.2s ease-in-out infinite;}
+.td:nth-child(2){animation-delay:0.2s;}
+.td:nth-child(3){animation-delay:0.4s;}
+@keyframes tb{0%,60%,100%{transform:translateY(0);opacity:0.3;}30%{transform:translateY(-5px);opacity:1;}}
+ 
+/* ── RIGHT PANEL ─────────────────────────── */
+.conf-wrap{display:flex;flex-direction:column;gap:6px;}
+.conf-row{display:flex;align-items:center;gap:8px;}
+.conf-name{
+  font-family:'Space Mono',monospace;font-size:0.6rem;
+  color:var(--muted);width:80px;flex-shrink:0;
+}
+.conf-bar-bg{flex:1;height:6px;background:var(--s3);border-radius:3px;overflow:hidden;}
+.conf-bar{height:100%;border-radius:3px;background:var(--blue);width:0%;transition:width 0.5s cubic-bezier(0.34,1.56,0.64,1);}
+.conf-bar.top{background:linear-gradient(90deg,var(--cyan),var(--blue));}
+.conf-pct{
+  font-family:'Space Mono',monospace;font-size:0.58rem;
+  color:var(--muted);width:32px;text-align:right;
+}
+ 
+.top-intent{
+  background:var(--s2);border:1px solid var(--b-blue);
+  border-radius:8px;padding:0.75rem;text-align:center;margin-bottom:0.75rem;
+}
+.ti-label{font-family:'Space Mono',monospace;font-size:0.58rem;color:var(--muted);margin-bottom:0.3rem;}
+.ti-name{font-family:'Space Mono',monospace;font-size:0.9rem;font-weight:700;color:var(--cyan);}
+.ti-conf{font-family:'Space Mono',monospace;font-size:0.68rem;color:var(--dimmed);margin-top:0.2rem;}
+ 
+.entity-list{display:flex;flex-wrap:wrap;gap:4px;margin-top:0.25rem;}
+.ent{
+  font-family:'Space Mono',monospace;font-size:0.6rem;
+  padding:0.2rem 0.5rem;border-radius:20px;
+  background:rgba(0,255,136,0.08);border:1px solid rgba(0,255,136,0.2);color:var(--green);
+}
+ 
+.empty-state{
+  font-family:'Space Mono',monospace;font-size:0.65rem;
+  color:var(--muted);text-align:center;padding:1.5rem 0;line-height:1.8;
+}
+ 
+/* ── TOAST ────────────────────────────────── */
+.toast{
+  position:fixed;top:1.25rem;left:50%;
+  transform:translateX(-50%) translateY(-60px);
+  background:var(--s2);border:1px solid var(--b-cyan);
+  border-radius:50px;padding:0.5rem 1.25rem;
+  font-family:'Space Mono',monospace;font-size:0.68rem;color:var(--cyan);
+  z-index:999;transition:transform 0.3s cubic-bezier(0.34,1.56,0.64,1);
+  white-space:nowrap;
+}
+.toast.show{transform:translateX(-50%) translateY(0);}
+ 
+/* ── STATUSBAR ───────────────────────────── */
+.statusbar{
+  position:fixed;bottom:1.25rem;left:50%;transform:translateX(-50%);
+  background:rgba(8,15,34,0.9);backdrop-filter:blur(8px);
+  border:1px solid var(--border);border-radius:50px;
+  padding:0.4rem 1rem;font-family:'Space Mono',monospace;font-size:0.65rem;
+  color:var(--muted);display:flex;align-items:center;gap:0.5rem;z-index:100;
+}
+.sdot{width:5px;height:5px;border-radius:50%;background:var(--muted);transition:all 0.3s;}
+.statusbar.ready .sdot{background:var(--green);box-shadow:0 0 6px var(--green);}
+.statusbar.listening .sdot{background:var(--cyan);box-shadow:0 0 6px var(--cyan);}
+.statusbar.thinking .sdot{background:var(--amber);box-shadow:0 0 6px var(--amber);}
+.statusbar.speaking .sdot{background:var(--pink);box-shadow:0 0 6px var(--pink);}
+.statusbar.training .sdot{background:var(--blue);box-shadow:0 0 6px var(--blue);animation:blink 0.8s ease-in-out infinite;}
+.statusbar.error .sdot{background:var(--red);}
+@keyframes blink{0%,100%{opacity:1;}50%{opacity:0.3;}}
+ 
+/* Divider */
+.divider{
+  width:100%;max-width:600px;display:flex;align-items:center;gap:0.75rem;
+  color:var(--muted);font-family:'Space Mono',monospace;font-size:0.6rem;
+  letter-spacing:0.1em;text-transform:uppercase;
+}
+.divider::before,.divider::after{content:'';flex:1;height:1px;background:var(--border);}
+</style>
+</head>
+<body>
+<div class="app">
+ 
+<!-- HEADER -->
+<header class="header">
+  <div class="header-left">
+    <span class="logo">✦ NOVA ML</span>
+    <div class="model-chip">
+      <div class="chip-dot" id="chipDot"></div>
+      <span id="chipText">Loading TF.js…</span>
+    </div>
+    <div class="acc-badge" id="accBadge">ACC: —</div>
+  </div>
+  <div class="header-right">
+    <div class="api-pill">
+      <input type="password" id="apiKey" placeholder="Anthropic API key (optional)" />
+      <button onclick="saveKey()">Save</button>
+    </div>
+  </div>
+</header>
+ 
+<!-- MAIN -->
+<div class="main">
+ 
+  <!-- LEFT PANEL: ML Internals -->
+  <div class="panel panel-left">
+    <div class="panel-label">ML Engine</div>
+ 
+    <!-- Architecture -->
+    <div class="pcard">
+      <div class="pcard-title">Model Architecture</div>
+      <div class="arch-layers">
+        <div class="arch-layer input">
+          <span class="arch-layer-name">Input Layer</span>
+          <span class="arch-layer-detail" id="archVocab">…</span>
+        </div>
+        <div class="arch-layer dense">
+          <span class="arch-layer-name">Dense + ReLU</span>
+          <span class="arch-layer-detail">256 units</span>
+        </div>
+        <div class="arch-layer dropout">
+          <span class="arch-layer-name">Dropout</span>
+          <span class="arch-layer-detail">rate=0.3</span>
+        </div>
+        <div class="arch-layer dense">
+          <span class="arch-layer-name">Dense + ReLU</span>
+          <span class="arch-layer-detail">128 units</span>
+        </div>
+        <div class="arch-layer dropout">
+          <span class="arch-layer-name">Dropout</span>
+          <span class="arch-layer-detail">rate=0.2</span>
+        </div>
+        <div class="arch-layer output">
+          <span class="arch-layer-name">Softmax Output</span>
+          <span class="arch-layer-detail">10 classes</span>
+        </div>
+      </div>
+    </div>
+ 
+    <!-- Training -->
+    <div class="pcard">
+      <div class="pcard-title">Training</div>
+      <div class="train-meta">
+        <div class="train-stat">
+          <div class="train-stat-label">Epoch</div>
+          <div class="train-stat-val" id="statEpoch" style="color:var(--blue)">—</div>
+        </div>
+        <div class="train-stat">
+          <div class="train-stat-label">Loss</div>
+          <div class="train-stat-val" id="statLoss" style="color:var(--red)">—</div>
+        </div>
+        <div class="train-stat">
+          <div class="train-stat-label">Accuracy</div>
+          <div class="train-stat-val" id="statAcc" style="color:var(--green)">—</div>
+        </div>
+        <div class="train-stat">
+          <div class="train-stat-label">Val Loss</div>
+          <div class="train-stat-val" id="statVLoss" style="color:var(--amber)">—</div>
+        </div>
+      </div>
+      <div class="epoch-progress"><div class="epoch-bar" id="epochBar"></div></div>
+      <canvas id="trainChart"></canvas>
+      <div style="display:flex;gap:1rem;margin-top:6px;justify-content:center;">
+        <span style="font-family:'Space Mono',monospace;font-size:0.58rem;color:var(--red);">● loss</span>
+        <span style="font-family:'Space Mono',monospace;font-size:0.58rem;color:var(--green);">● accuracy</span>
+        <span style="font-family:'Space Mono',monospace;font-size:0.58rem;color:var(--amber);">● val_loss</span>
+      </div>
+    </div>
+ 
+    <!-- Dataset stats -->
+    <div class="pcard">
+      <div class="pcard-title">Dataset</div>
+      <div class="vocab-row"><span class="vocab-key">Training samples</span><span class="vocab-val" id="dsTotal">—</span></div>
+      <div class="vocab-row"><span class="vocab-key">Intent classes</span><span class="vocab-val">10</span></div>
+      <div class="vocab-row"><span class="vocab-key">Vocabulary size</span><span class="vocab-val" id="dsVocab">—</span></div>
+      <div class="vocab-row"><span class="vocab-key">Optimizer</span><span class="vocab-val" style="color:var(--blue)">Adam</span></div>
+      <div class="vocab-row"><span class="vocab-key">Loss fn</span><span class="vocab-val" style="color:var(--blue)">CatXEnt</span></div>
+      <div class="vocab-row"><span class="vocab-key">Epochs</span><span class="vocab-val">100</span></div>
+    </div>
+  </div>
+ 
+  <!-- CENTER PANEL -->
+  <div class="center">
+ 
+    <div class="perm hidden" id="permBanner">
+      <span>🎙</span>
+      <div><strong>Microphone permission needed —</strong> click Allow when your browser asks. To fix a denied mic, click 🔒 in address bar → Site settings → Microphone → Allow.</div>
+    </div>
+ 
+    <!-- Orb -->
+    <div class="orb-zone">
+      <div style="position:relative;">
+        <div class="orb-rings">
+          <div class="ring ring-1"></div>
+          <div class="ring ring-2"></div>
+          <div class="ring ring-3"></div>
+        </div>
+        <div class="pulse-wrap off" id="pulseWrap">
+          <div class="pr"></div><div class="pr"></div><div class="pr"></div>
+        </div>
+        <button class="orb locked" id="orb" onclick="toggleListen()">
+          <svg id="micSvg" width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#4fc3f7" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+            <line x1="12" y1="19" x2="12" y2="23"/>
+            <line x1="8" y1="23" x2="16" y2="23"/>
+          </svg>
+          <span class="orb-label" id="orbLabel">training…</span>
+        </button>
+      </div>
+    </div>
+ 
+    <!-- Waveform -->
+    <div class="wavebars" id="wavebars"></div>
+ 
+    <!-- Transcript -->
+    <div class="tx-pill" id="txPill">Listening…</div>
+ 
+    <!-- Controls -->
+    <div class="ctrl-row">
+      <button class="cbtn on" id="voiceBtn" onclick="toggleVoice()">🔊 Voice: ON</button>
+      <button class="cbtn" onclick="stopSpeak()">⬛ Stop</button>
+    </div>
+ 
+    <div class="divider">or type</div>
+ 
+    <!-- Text input -->
+    <div class="text-row">
+      <input class="tinput" id="textIn" placeholder="Type a command…" onkeydown="if(event.key==='Enter')sendText()"/>
+      <button class="sbtn" onclick="sendText()">Send</button>
+    </div>
+ 
+    <!-- Conversation -->
+    <div class="convo">
+      <div class="convo-head">
+        <span class="convo-lbl">Conversation</span>
+        <button class="clearbtn" onclick="clearFeed()">Clear</button>
+      </div>
+      <div class="feed" id="feed">
+        <div class="msg assistant">
+          <div class="av">✦</div>
+          <div>
+            <div class="bubble">Warming up — training my intent classification model in your browser using TensorFlow.js. This takes a few seconds, then I'm ready to listen!</div>
+            <div class="msg-meta">Nova · now</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div style="height:70px;"></div>
+  </div>
+ 
+  <!-- RIGHT PANEL: Inference -->
+  <div class="panel panel-right">
+    <div class="panel-label">Live Inference</div>
+ 
+    <div class="pcard">
+      <div class="pcard-title">Predicted Intent</div>
+      <div class="top-intent">
+        <div class="ti-label">Top class</div>
+        <div class="ti-name" id="tiName">—</div>
+        <div class="ti-conf" id="tiConf">confidence: —</div>
+      </div>
+      <div class="conf-wrap" id="confWrap">
+        <!-- filled by JS -->
+      </div>
+    </div>
+ 
+    <div class="pcard">
+      <div class="pcard-title">Entities Extracted</div>
+      <div class="entity-list" id="entityList">
+        <span class="empty-state">Run a command to<br>see entities here</span>
+      </div>
+    </div>
+ 
+    <div class="pcard">
+      <div class="pcard-title">NLP Pipeline</div>
+      <div class="vocab-row"><span class="vocab-key">Tokenize</span><span class="vocab-val" style="color:var(--green)">✓</span></div>
+      <div class="vocab-row"><span class="vocab-key">Normalize</span><span class="vocab-val" style="color:var(--green)">✓</span></div>
+      <div class="vocab-row"><span class="vocab-key">BoW encode</span><span class="vocab-val" style="color:var(--green)">✓</span></div>
+      <div class="vocab-row"><span class="vocab-key">NN Classify</span><span class="vocab-val" id="nnStatus" style="color:var(--amber)">pending</span></div>
+      <div class="vocab-row"><span class="vocab-key">Entity extract</span><span class="vocab-val" style="color:var(--green)">✓</span></div>
+      <div class="vocab-row"><span class="vocab-key">Act execute</span><span class="vocab-val" style="color:var(--green)">✓</span></div>
+    </div>
+  </div>
+ 
+</div><!-- /main -->
+</div><!-- /app -->
+ 
+<!-- Toast & status bar -->
+<div class="toast" id="toast"></div>
+<div class="statusbar training" id="sbar">
+  <div class="sdot"></div><span id="stext">Loading TF.js…</span>
+</div>
+ 
+<script>
+// ═══════════════════════════════════════════════════════════════════════
+// TRAINING DATASET — 10 intents, ~22 examples each = ~220 samples
+// ═══════════════════════════════════════════════════════════════════════
+const INTENTS = [
+  'get_time','get_date','calculate','tell_joke','fun_fact',
+  'open_site','web_search','greeting','farewell','identity'
+];
+ 
+const DATASET = [
+  // get_time = 0
+  ["what time is it",0],["what's the current time",0],["tell me the time",0],
+  ["what is the time right now",0],["current time please",0],["time now",0],
+  ["do you know what time it is",0],["can you tell me the time",0],
+  ["what time is it right now",0],["give me the current time",0],
+  ["time check",0],["what hour is it",0],["show me the time",0],
+  ["how late is it",0],["what's the time now",0],["check the time for me",0],
+  ["time please",0],["whats the time",0],["tell time",0],["what time do you have",0],
+  ["current hour",0],["display time",0],
+ 
+  // get_date = 1
+  ["what day is today",1],["what's today's date",1],["what is the date today",1],
+  ["tell me today's date",1],["what date is it",1],["what day is it today",1],
+  ["current date",1],["today's date please",1],["what is today",1],
+  ["what day of the week is it",1],["which day is today",1],["what's the date",1],
+  ["date today",1],["show me today's date",1],["tell me the date",1],
+  ["what's the day",1],["give me today's date",1],["what month is it",1],
+  ["what year is it",1],["today date",1],["which date is today",1],["current day",1],
+ 
+  // calculate = 2
+  ["what is 5 plus 3",2],["calculate 100 divided by 4",2],["what is 15 times 6",2],
+  ["compute 200 minus 75",2],["math 50 plus 25",2],["solve 12 multiplied by 8",2],
+  ["what is 144 divided by 12",2],["calculate 7 times 7",2],["what is 1000 minus 350",2],
+  ["add 45 and 67",2],["multiply 9 by 9",2],["divide 100 by 5",2],
+  ["subtract 30 from 100",2],["calculate 55 plus 45",2],["what is 999 divided by 3",2],
+  ["sum of 123 and 456",2],["product of 12 and 13",2],["how much is 50 times 2",2],
+  ["compute 360 divided by 6",2],["math problem 8 times 8",2],["what is 2 squared",2],["solve 77 plus 33",2],
+ 
+  // tell_joke = 3
+  ["tell me a joke",3],["make me laugh",3],["say something funny",3],
+  ["do you know any jokes",3],["tell a funny joke",3],["give me a joke",3],
+  ["joke please",3],["make me smile",3],["tell me something funny",3],
+  ["funny joke now",3],["share a joke with me",3],["got any good jokes",3],
+  ["i need a laugh",3],["entertain me with a joke",3],["humor me",3],
+  ["what's your best joke",3],["crack a joke",3],["be funny",3],["say a joke",3],
+  ["tell me a pun",3],["make me giggle",3],["funny please",3],
+ 
+  // fun_fact = 4
+  ["tell me a fun fact",4],["share an interesting fact",4],["give me a fact",4],
+  ["tell me something interesting",4],["interesting fact please",4],["what's a cool fact",4],
+  ["do you know any fun facts",4],["blow my mind with a fact",4],["random fact please",4],
+  ["teach me something new",4],["fun fact please",4],["share something interesting",4],
+  ["tell me a random fact",4],["give me an interesting fact",4],["what's something cool",4],
+  ["fascinating fact",4],["weird fact",4],["amazing fact please",4],
+  ["tell me trivia",4],["share trivia",4],["something cool please",4],["mind blowing fact",4],
+ 
+  // open_site = 5
+  ["open youtube",5],["open google",5],["go to github",5],["open twitter",5],
+  ["launch instagram",5],["open facebook",5],["go to wikipedia",5],["open reddit",5],
+  ["open netflix",5],["launch spotify",5],["take me to youtube",5],
+  ["navigate to google",5],["visit github",5],["browse to twitter",5],
+  ["launch youtube please",5],["pull up google",5],["bring up reddit",5],
+  ["open up netflix",5],["open linkedin",5],["go to amazon",5],
+  ["open website youtube",5],["take me to github",5],
+ 
+  // web_search = 6
+  ["search for python tutorials",6],["google machine learning",6],
+  ["search the web for javascript",6],["look up artificial intelligence",6],
+  ["find information about tensorflow",6],["search for how to code",6],
+  ["google deep learning",6],["look for recipes",6],["search for weather today",6],
+  ["find latest news",6],["google search react framework",6],
+  ["search online for best laptops",6],["find me information about space",6],
+  ["look up history of computers",6],["search for stock prices",6],
+  ["google voice assistants",6],["search for movies tonight",6],
+  ["find restaurants near me",6],["look up flight prices",6],
+  ["search for tutorials",6],["find information about",6],["google search for",6],
+ 
+  // greeting = 7
+  ["hello",7],["hi there",7],["hey nova",7],["good morning",7],
+  ["good afternoon",7],["good evening",7],["hi how are you",7],
+  ["hello nova",7],["hey there",7],["greetings",7],["howdy",7],
+  ["what's up",7],["sup nova",7],["yo nova",7],["hola",7],
+  ["hey assistant",7],["good day",7],["morning nova",7],
+  ["hi assistant",7],["hello assistant",7],["hey",7],["good to see you",7],
+ 
+  // farewell = 8
+  ["goodbye",8],["bye nova",8],["see you later",8],["good night",8],
+  ["farewell",8],["talk to you later",8],["see ya",8],["take care",8],
+  ["later",8],["bye bye",8],["cya",8],["until next time",8],
+  ["i'm leaving",8],["gotta go",8],["have a good one",8],
+  ["signing off",8],["peace out",8],["night night",8],
+  ["so long",8],["good bye",8],["ttyl",8],["catch you later",8],
+ 
+  // identity = 9
+  ["what's your name",9],["who are you",9],["tell me about yourself",9],
+  ["what are you",9],["introduce yourself",9],["are you an ai",9],
+  ["what can you do",9],["who made you",9],["what kind of assistant are you",9],
+  ["describe yourself",9],["what is nova",9],["are you smart",9],
+  ["what's your purpose",9],["how do you work",9],["are you human",9],
+  ["what model are you",9],["tell me your name",9],["what do you do",9],
+  ["how were you built",9],["what are your capabilities",9],
+  ["are you a robot",9],["tell me who you are",9],
+];
+ 
+// ═══════════════════════════════════════════════════════════════════════
+// NLP UTILITIES
+// ═══════════════════════════════════════════════════════════════════════
+let vocab = {};
+let vocabSize = 0;
+let model = null;
+let modelReady = false;
+let lossHist = [], accHist = [], vlossHist = [];
+const TOTAL_EPOCHS = 100;
+ 
+const STOPWORDS = new Set(['a','an','the','is','it','of','for','me','my','in','to','i','you','do','can','give','show','let','need','any','got','would','could','please','your','this','that','am','are','be','was','were','have','has','will','what','how','tell','say','know','find','look','make','help']);
+ 
+function tokenize(t) {
+  return t.toLowerCase().replace(/[^\w\s]/g,' ').split(/\s+/).filter(w => w.length > 1);
+}
+ 
+function buildVocab() {
+  const counts = {};
+  DATASET.forEach(([t]) => tokenize(t).forEach(w => { counts[w] = (counts[w]||0)+1; }));
+  Object.entries(counts).filter(([,c]) => c >= 1).forEach(([w], i) => { vocab[w] = i; });
+  vocabSize = Object.keys(vocab).length;
+}
+ 
+function encode(text) {
+  const v = new Float32Array(vocabSize).fill(0);
+  tokenize(text).forEach(w => { if (vocab[w] !== undefined) v[vocab[w]] = 1; });
+  return v;
+}
+ 
+// ═══════════════════════════════════════════════════════════════════════
+// MODEL
+// ═══════════════════════════════════════════════════════════════════════
+function buildModel() {
+  const m = tf.sequential({
+    layers: [
+      tf.layers.dense({ inputShape: [vocabSize], units: 256, activation: 'relu',
+        kernelInitializer: 'glorotUniform' }),
+      tf.layers.dropout({ rate: 0.3 }),
+      tf.layers.dense({ units: 128, activation: 'relu' }),
+      tf.layers.dropout({ rate: 0.2 }),
+      tf.layers.dense({ units: INTENTS.length, activation: 'softmax' })
+    ]
+  });
+  m.compile({ optimizer: tf.train.adam(0.001), loss: 'categoricalCrossentropy', metrics: ['accuracy'] });
+  return m;
+}
+ 
+// Chart canvas
+let chartCtx;
+function initChart() {
+  const c = document.getElementById('trainChart');
+  c.width = c.offsetWidth * devicePixelRatio || 260;
+  c.height = 90 * devicePixelRatio;
+  c.style.height = '90px';
+  chartCtx = c.getContext('2d');
+}
+ 
+function drawChart() {
+  if (!chartCtx) return;
+  const W = chartCtx.canvas.width, H = chartCtx.canvas.height;
+  chartCtx.clearRect(0, 0, W, H);
+  chartCtx.fillStyle = '#111830';
+  chartCtx.fillRect(0, 0, W, H);
+ 
+  // grid
+  chartCtx.strokeStyle = 'rgba(255,255,255,0.04)';
+  chartCtx.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const y = (H / 4) * i;
+    chartCtx.beginPath(); chartCtx.moveTo(0, y); chartCtx.lineTo(W, y); chartCtx.stroke();
+  }
+ 
+  const n = lossHist.length;
+  if (n < 2) return;
+ 
+  function drawLine(data, color, maxVal) {
+    chartCtx.beginPath();
+    chartCtx.strokeStyle = color; chartCtx.lineWidth = 1.5 * devicePixelRatio;
+    data.forEach((v, i) => {
+      const x = (i / (TOTAL_EPOCHS - 1)) * W;
+      const y = H - (Math.min(v, maxVal) / maxVal) * H * 0.9 - H * 0.05;
+      i === 0 ? chartCtx.moveTo(x, y) : chartCtx.lineTo(x, y);
+    });
+    chartCtx.stroke();
+  }
+ 
+  drawLine(lossHist, '#f87171', 3);
+  drawLine(accHist, '#00ff88', 1);
+  if (vlossHist.length) drawLine(vlossHist, '#fbbf24', 3);
+}
+ 
+// ═══════════════════════════════════════════════════════════════════════
+// TRAINING
+// ═══════════════════════════════════════════════════════════════════════
+async function train() {
+  setStatus('training', 'Building vocabulary…');
+  buildVocab();
+  document.getElementById('archVocab').textContent = vocabSize + ' dims';
+  document.getElementById('dsTotal').textContent = DATASET.length;
+  document.getElementById('dsVocab').textContent = vocabSize;
+  initChart();
+ 
+  const xs = tf.tensor2d(DATASET.map(([t]) => Array.from(encode(t))));
+  const ys = tf.tensor2d(DATASET.map(([,l]) => {
+    const a = new Array(INTENTS.length).fill(0); a[l] = 1; return a;
+  }));
+ 
+  model = buildModel();
+  setStatus('training', 'Training neural network…');
+ 
+  await model.fit(xs, ys, {
+    epochs: TOTAL_EPOCHS,
+    batchSize: 16,
+    shuffle: true,
+    validationSplit: 0.12,
+    callbacks: {
+      onEpochEnd: async (epoch, logs) => {
+        lossHist.push(logs.loss);
+        accHist.push(logs.acc);
+        if (logs.val_loss) vlossHist.push(logs.val_loss);
+ 
+        // Update UI
+        document.getElementById('statEpoch').textContent = epoch + 1;
+        document.getElementById('statLoss').textContent = logs.loss.toFixed(3);
+        document.getElementById('statAcc').textContent = ((logs.acc||0)*100).toFixed(1)+'%';
+        if (logs.val_loss) document.getElementById('statVLoss').textContent = logs.val_loss.toFixed(3);
+        document.getElementById('epochBar').style.width = ((epoch+1)/TOTAL_EPOCHS*100)+'%';
+        drawChart();
+ 
+        if ((epoch+1) % 5 === 0 || epoch < 5) {
+          setStatus('training', `Training… epoch ${epoch+1}/${TOTAL_EPOCHS}`);
+        }
+        await tf.nextFrame();
+      }
+    }
+  });
+ 
+  xs.dispose(); ys.dispose();
+  modelReady = true;
+ 
+  // Update UI to ready
+  const finalAcc = accHist[accHist.length - 1];
+  document.getElementById('chipDot').classList.add('ready');
+  document.getElementById('chipText').textContent = 'Model Ready';
+  document.getElementById('accBadge').textContent = 'ACC: ' + (finalAcc*100).toFixed(1)+'%';
+  document.getElementById('accBadge').classList.add('show');
+  document.getElementById('nnStatus').textContent = 'ready';
+  document.getElementById('nnStatus').style.color = 'var(--green)';
+  document.getElementById('orb').classList.remove('locked');
+  document.getElementById('micSvg').setAttribute('stroke','#00e5ff');
+  document.getElementById('orbLabel').textContent = 'tap to speak';
+  setStatus('ready','Ready — model trained');
+  showToast('✓ Model trained — ' + (finalAcc*100).toFixed(1)+'% accuracy');
+  addMsg("I'm ready! My intent classifier trained on " + DATASET.length + " examples with " + (finalAcc*100).toFixed(1) + "% accuracy. Try speaking or typing a command.", 'assistant');
+  checkMicPerm();
+}
+ 
+// ═══════════════════════════════════════════════════════════════════════
+// INFERENCE
+// ═══════════════════════════════════════════════════════════════════════
+function predict(text) {
+  if (!model || !modelReady) return null;
+  return tf.tidy(() => {
+    const vec = tf.tensor2d([Array.from(encode(text))]);
+    const out = model.predict(vec);
+    const scores = Array.from(out.dataSync());
+    const maxIdx = scores.indexOf(Math.max(...scores));
+    return { intent: INTENTS[maxIdx], confidence: scores[maxIdx], scores };
+  });
+}
+ 
+// ═══════════════════════════════════════════════════════════════════════
+// ENTITY EXTRACTION
+// ═══════════════════════════════════════════════════════════════════════
+const SITES = {youtube:'https://youtube.com',google:'https://google.com',github:'https://github.com',
+  twitter:'https://twitter.com',instagram:'https://instagram.com',facebook:'https://facebook.com',
+  wikipedia:'https://en.wikipedia.org',reddit:'https://reddit.com',netflix:'https://netflix.com',
+  spotify:'https://spotify.com',linkedin:'https://linkedin.com',amazon:'https://amazon.com'};
+ 
+function extractEntities(text, intent) {
+  const lower = text.toLowerCase();
+  const entities = {};
+ 
+  if (intent === 'open_site') {
+    const m = lower.match(/(?:open|go to|launch|visit|navigate to|browse to|pull up|bring up|take me to)\s+(\w+)/i);
+    if (m && SITES[m[1]]) entities.site = m[1];
+  }
+ 
+  if (intent === 'web_search') {
+    const m = lower.replace(/^(search\s*(for|the web for)?|google\s*(search\s*(for)?)?|look\s*(up|for)?|find(\s*me)?(\s*information about)?)\s*/i, '').trim();
+    if (m) entities.query = m;
+  }
+ 
+  if (intent === 'calculate') {
+    // extract numbers and operators
+    const nums = text.match(/\d+\.?\d*/g);
+    if (nums) entities.numbers = nums.join(', ');
+    const ops = [];
+    if (/plus|add|\+/i.test(text)) ops.push('+');
+    if (/minus|subtract|\-/i.test(text)) ops.push('-');
+    if (/times|multiply|\*|×/i.test(text)) ops.push('×');
+    if (/divided?|÷|\//i.test(text)) ops.push('÷');
+    if (ops.length) entities.operator = ops.join(',');
+  }
+ 
+  return entities;
+}
+ 
+// ═══════════════════════════════════════════════════════════════════════
+// UPDATE INFERENCE PANEL
+// ═══════════════════════════════════════════════════════════════════════
+function updateInferencePanel(result, entities) {
+  if (!result) return;
+  const { intent, confidence, scores } = result;
+ 
+  document.getElementById('tiName').textContent = intent.replace('_',' ');
+  document.getElementById('tiConf').textContent = 'confidence: ' + (confidence * 100).toFixed(1) + '%';
+ 
+  // Confidence bars
+  const wrap = document.getElementById('confWrap');
+  wrap.innerHTML = '';
+  const sorted = INTENTS.map((n, i) => ({ name: n, score: scores[i] }))
+    .sort((a, b) => b.score - a.score);
+  sorted.forEach(({ name, score }) => {
+    const isTop = name === intent;
+    const row = document.createElement('div');
+    row.className = 'conf-row';
+    row.innerHTML = `
+      <span class="conf-name">${name.replace('_',' ')}</span>
+      <div class="conf-bar-bg"><div class="conf-bar ${isTop?'top':''}" style="width:${(score*100).toFixed(1)}%"></div></div>
+      <span class="conf-pct">${(score*100).toFixed(0)}%</span>`;
+    wrap.appendChild(row);
+  });
+  // Animate bars after DOM insert
+  setTimeout(() => {
+    wrap.querySelectorAll('.conf-bar').forEach((bar, i) => {
+      bar.style.width = sorted[i].score * 100 + '%';
+    });
+  }, 30);
+ 
+  // Entity panel
+  const elist = document.getElementById('entityList');
+  elist.innerHTML = '';
+  const ents = Object.entries(entities);
+  if (ents.length === 0) {
+    elist.innerHTML = '<span class="empty-state">No entities found</span>';
+  } else {
+    ents.forEach(([k, v]) => {
+      const el = document.createElement('div');
+      el.className = 'ent';
+      el.textContent = k + ': ' + v;
+      elist.appendChild(el);
+    });
+  }
+}
+ 
+// ═══════════════════════════════════════════════════════════════════════
+// ACTION EXECUTOR
+// ═══════════════════════════════════════════════════════════════════════
+const JOKES = [
+  "Why do programmers prefer dark mode? Because light attracts bugs! 🐛",
+  "Why don't scientists trust atoms? Because they make up everything! ⚛️",
+  "Why did the computer go to the doctor? It had a virus and kept freezing! 💻",
+  "What do you call a fish without eyes? A fsh! 🐟",
+  "Why was the math book sad? It had too many problems! 📚",
+  "How does a computer get drunk? It takes screenshots! 🍺",
+];
+const FACTS = [
+  "A day on Venus is longer than a year on Venus — it rotates so slowly it completes an orbit before one rotation! 🪐",
+  "Honey never spoils. Archaeologists found 3,000-year-old honey in Egyptian tombs that was still edible! 🍯",
+  "Octopuses have three hearts and blue blood. Two hearts pump blood to the gills, one to the body! 🐙",
+  "The Eiffel Tower grows up to 15 cm taller in summer because metal expands in heat! 🗼",
+  "There are more possible chess game sequences than atoms in the observable universe! ♟️",
+  "A group of flamingos is called a 'flamboyance'. Truly the most appropriately named animal grouping! 🦩",
+];
+ 
+async function executeAction(intent, text, entities) {
+  switch(intent) {
+ 
+    case 'get_time': {
+      const t = new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+      return `The current time is ${t}.`;
+    }
+ 
+    case 'get_date': {
+      const d = new Date().toLocaleDateString([],{weekday:'long',year:'numeric',month:'long',day:'numeric'});
+      return `Today is ${d}.`;
+    }
+ 
+    case 'calculate': {
+      const expr = text.toLowerCase()
+        .replace(/what(?:'s| is)?|calculate|compute|solve|math|how much is/gi,'')
+        .replace(/plus/g,'+').replace(/minus/g,'-').replace(/times|multiplied by/g,'*')
+        .replace(/divided by/g,'/').replace(/\bx\b/g,'*').replace(/\?/g,'').trim();
+      try {
+        const r = Function('"use strict";return(' + expr + ')')();
+        if (isFinite(r)) return `The answer is ${+r.toFixed(8)}.`;
+      } catch(e) {}
+      return "I couldn't parse that math expression. Try something like 'what is 15 times 6'.";
+    }
+ 
+    case 'tell_joke':
+      return JOKES[Math.floor(Math.random() * JOKES.length)];
+ 
+    case 'fun_fact':
+      return FACTS[Math.floor(Math.random() * FACTS.length)];
+ 
+    case 'open_site': {
+      const siteName = entities.site || text.toLowerCase().match(/(?:open|go to|launch|visit|navigate to|browse to|pull up|take me to)\s+(\w+)/)?.[1];
+      if (siteName && SITES[siteName]) {
+        setTimeout(() => window.open(SITES[siteName], '_blank'), 800);
+        return `Opening ${siteName.charAt(0).toUpperCase() + siteName.slice(1)} for you!`;
+      }
+      return "Which website would you like to open? Try 'open YouTube' or 'open GitHub'.";
+    }
+ 
+    case 'web_search': {
+      const q = entities.query || text.replace(/^(search\s*(for)?|google|look\s*(up|for)?|find)\s*/i,'').trim();
+      if (q) {
+        setTimeout(() => window.open('https://google.com/search?q=' + encodeURIComponent(q), '_blank'), 800);
+        return `Searching Google for "${q}"!`;
+      }
+      return "What would you like to search for?";
+    }
+ 
+    case 'greeting': {
+      const h = new Date().getHours();
+      const greet = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+      return `${greet}! I'm Nova, your ML-powered voice assistant. How can I help?`;
+    }
+ 
+    case 'farewell':
+      return "Goodbye! Come back anytime — I'll be right here. 👋";
+ 
+    case 'identity':
+      return "I'm Nova, an ML-powered voice assistant. My brain is a neural network trained in your browser using TensorFlow.js! I classify your intent with " + (accHist.length ? (accHist[accHist.length-1]*100).toFixed(1)+'%' : 'high') + " accuracy before responding.";
+ 
+    default: {
+      // Fallback to Claude API
+      const key = document.getElementById('apiKey').value.trim() || window._savedKey;
+      if (key) return await callClaude(text, key);
+      return `I understood your intent as "${intent.replace('_',' ')}", but I'm not sure how to help with that. For complex questions, add an Anthropic API key above!`;
+    }
+  }
+}
+ 
+async function callClaude(text, key) {
+  try {
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({
+        model: 'claude-sonnet-4-20250514', max_tokens: 300,
+        system: "You are Nova, a concise voice assistant. Reply in 1-3 plain spoken sentences. No markdown.",
+        messages: [{ role: 'user', content: text }]
+      })
+    });
+    const d = await res.json();
+    return d.content?.[0]?.text || 'Sorry, something went wrong with the AI response.';
+  } catch(e) { return 'Could not reach the AI. Check your API key and network.'; }
+}
+ 
+// ═══════════════════════════════════════════════════════════════════════
+// MAIN COMMAND HANDLER
+// ═══════════════════════════════════════════════════════════════════════
+async function handleCommand(text) {
+  if (!text.trim()) return;
+ 
+  // Get ML prediction
+  const result = predict(text);
+  const entities = result ? extractEntities(text, result.intent) : {};
+  updateInferencePanel(result, entities);
+ 
+  // Add user message with intent tag
+  const intentLabel = result ? result.intent.replace('_',' ') : '?';
+  const confLabel = result ? (result.confidence * 100).toFixed(0) + '%' : '';
+ 
+  const feed = document.getElementById('feed');
+  const userDiv = document.createElement('div');
+  userDiv.className = 'msg user';
+  const now = new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+  userDiv.innerHTML = `
+    <div class="av" style="font-size:11px;">👤</div>
+    <div>
+      <div class="bubble">${escHtml(text)}</div>
+      <div style="text-align:right;margin-top:4px;">
+        <span class="intent-tag">intent: ${intentLabel}</span>
+        ${confLabel ? `<span class="entity-tag">conf: ${confLabel}</span>` : ''}
+        ${Object.entries(entities).map(([k,v]) => `<span class="entity-tag">${k}: ${escHtml(v)}</span>`).join('')}
+      </div>
+      <div class="msg-meta" style="text-align:right;">You · ${now}</div>
+    </div>`;
+  feed.appendChild(userDiv);
+  feed.scrollTop = feed.scrollHeight;
+ 
+  // Thinking state
+  setStatus('thinking', 'Processing…'); setOrbState('thinking');
+  addTyping();
+ 
+  // Execute action
+  const response = await executeAction(result?.intent || 'general', text, entities);
+ 
+  removeTyping();
+  addMsg(response, 'assistant');
+  if (voiceOn) speak(response);
+  else { setOrbState('idle'); setStatus('ready','Ready'); hideTx(); }
+}
+ 
+// ═══════════════════════════════════════════════════════════════════════
+// SPEECH I/O
+// ═══════════════════════════════════════════════════════════════════════
+let listening = false, voiceOn = true, recog = null, micGranted = false;
+let barAnimId = null;
+ 
+// Build wave bars
+const wavebarsEl = document.getElementById('wavebars');
+const barEls = [];
+for (let i = 0; i < 26; i++) {
+  const b = document.createElement('div');
+  b.className = 'wb'; wavebarsEl.appendChild(b); barEls.push({ el: b, h: 3 });
+}
+ 
+function startBars(pink = false) {
+  barEls.forEach(b => { b.el.className = 'wb' + (pink?' pink':''); });
+  wavebarsEl.classList.add('on');
+  function anim() {
+    barEls.forEach(b => { b.h = b.h * 0.6 + (3 + Math.random() * 40) * 0.4; b.el.style.height = b.h + 'px'; });
+    barAnimId = requestAnimationFrame(anim);
+  }
+  anim();
+}
+function stopBars() {
+  if (barAnimId) { cancelAnimationFrame(barAnimId); barAnimId = null; }
+  barEls.forEach(b => { b.el.style.height = '3px'; });
+  setTimeout(() => wavebarsEl.classList.remove('on'), 300);
+}
+ 
+function toggleListen() {
+  if (!modelReady) { showToast('⚠ Model still training…'); return; }
+  if (listening) { stopListen(); return; }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { showToast('Use Chrome or Edge for voice'); return; }
+  setStatus('thinking','Requesting mic…'); setOrbState('thinking');
+  navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
+    stream.getTracks().forEach(t => t.stop());
+    micGranted = true;
+    document.getElementById('permBanner').classList.add('hidden');
+    recog = new SR();
+    recog.lang = 'en-US'; recog.interimResults = true; recog.continuous = false;
+    recog.onstart = () => {
+      listening = true;
+      setStatus('listening','Listening…'); setOrbState('listening');
+      showTx('Listening…'); startBars();
+      document.getElementById('pulseWrap').classList.remove('off');
+    };
+    recog.onresult = e => {
+      const t = Array.from(e.results).map(r => r[0].transcript).join('');
+      showTx(t);
+      if (e.results[e.results.length - 1].isFinal) {
+        stopBars(); handleCommand(t);
+      }
+    };
+    recog.onerror = e => {
+      stopListen();
+      if (e.error === 'not-allowed') { showToast('🎙 Mic denied'); document.getElementById('permBanner').classList.remove('hidden'); }
+      else showToast('Mic error: ' + e.error);
+    };
+    recog.onend = stopListen;
+    recog.start();
+  }).catch(err => {
+    setOrbState('idle'); setStatus('error','Mic denied');
+    if (err.name === 'NotAllowedError') {
+      document.getElementById('permBanner').classList.remove('hidden');
+      showToast('🎙 Microphone access denied');
+    } else showToast('Mic error: ' + err.message);
+  });
+}
+ 
+function stopListen() {
+  listening = false;
+  if (recog) { try { recog.stop(); } catch(e){} recog = null; }
+  setOrbState('idle'); setStatus('ready','Ready'); stopBars(); hideTx();
+  document.getElementById('pulseWrap').classList.add('off');
+}
+ 
+function speak(text) {
+  const synth = window.speechSynthesis;
+  if (!synth) return;
+  synth.cancel();
+  const u = new SpeechSynthesisUtterance(text.replace(/[✓★✦✔🐛⚛️💻🐟📚🍺🪐🍯🐙🗼♟️🦩👋]/g,''));
+  u.rate = 1.05; u.pitch = 1.05;
+  const vs = synth.getVoices();
+  const pref = vs.find(v => v.name.includes('Samantha') || v.name.includes('Zira') || (v.lang.startsWith('en') && v.localService));
+  if (pref) u.voice = pref;
+  u.onstart = () => { setOrbState('speaking'); setStatus('speaking','Speaking…'); startBars(true); document.getElementById('pulseWrap').classList.remove('off'); };
+  u.onend = () => { setOrbState('idle'); setStatus('ready','Ready'); stopBars(); hideTx(); document.getElementById('pulseWrap').classList.add('off'); };
+  synth.speak(u);
+}
+ 
+function stopSpeak() { window.speechSynthesis?.cancel(); setOrbState('idle'); setStatus('ready','Ready'); stopBars(); hideTx(); }
+ 
+function toggleVoice() {
+  voiceOn = !voiceOn;
+  const b = document.getElementById('voiceBtn');
+  b.textContent = voiceOn ? '🔊 Voice: ON' : '🔇 Voice: OFF';
+  b.className = 'cbtn' + (voiceOn ? ' on' : '');
+}
+ 
+// ═══════════════════════════════════════════════════════════════════════
+// UI HELPERS
+// ═══════════════════════════════════════════════════════════════════════
+const STATE_MAP = {
+  idle: { label:'tap to speak', stroke:'#4fc3f7' },
+  listening: { label:'listening…', stroke:'#00e5ff' },
+  thinking: { label:'thinking…', stroke:'#fbbf24' },
+  speaking: { label:'speaking…', stroke:'#f472b6' },
+};
+function setOrbState(s) {
+  const orb = document.getElementById('orb');
+  orb.className = 'orb' + (s !== 'idle' ? ' ' + s : '') + (modelReady ? '' : ' locked');
+  const st = STATE_MAP[s] || STATE_MAP.idle;
+  document.getElementById('orbLabel').textContent = st.label;
+  document.getElementById('micSvg').setAttribute('stroke', st.stroke);
+}
+ 
+function setStatus(type, msg) {
+  document.getElementById('sbar').className = 'statusbar ' + type;
+  document.getElementById('stext').textContent = msg;
+}
+ 
+function showTx(t) { const p=document.getElementById('txPill'); p.textContent=t; p.classList.add('show'); }
+function hideTx() { document.getElementById('txPill').classList.remove('show'); }
+ 
+function showToast(msg, dur=2800) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), dur);
+}
+ 
+function addMsg(text, role) {
+  const feed = document.getElementById('feed');
+  const div = document.createElement('div');
+  div.className = 'msg ' + role;
+  const now = new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+  div.innerHTML = role === 'assistant'
+    ? `<div class="av">✦</div><div><div class="bubble">${escHtml(text)}</div><div class="msg-meta">Nova · ${now}</div></div>`
+    : `<div class="av" style="font-size:11px;">👤</div><div><div class="bubble">${escHtml(text)}</div><div class="msg-meta" style="text-align:right">You · ${now}</div></div>`;
+  feed.appendChild(div); feed.scrollTop = feed.scrollHeight;
+}
+ 
+function addTyping() {
+  const feed = document.getElementById('feed');
+  const d = document.createElement('div');
+  d.className = 'msg assistant'; d.id = 'typing';
+  d.innerHTML = `<div class="av">✦</div><div><div class="bubble"><div class="typing"><div class="td"></div><div class="td"></div><div class="td"></div></div></div></div>`;
+  feed.appendChild(d); feed.scrollTop = feed.scrollHeight;
+}
+function removeTyping() { document.getElementById('typing')?.remove(); }
+ 
+function clearFeed() {
+  document.getElementById('feed').innerHTML = '';
+  addMsg("Conversation cleared. How can I help?", 'assistant');
+}
+ 
+function sendText() {
+  const inp = document.getElementById('textIn');
+  const v = inp.value.trim();
+  if (!v || !modelReady) { if (!modelReady) showToast('Model still training…'); return; }
+  inp.value = '';
+  handleCommand(v);
+}
+ 
+function saveKey() {
+  window._savedKey = document.getElementById('apiKey').value.trim();
+  if (window._savedKey) showToast('✓ API key saved');
+}
+ 
+function escHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+ 
+// ═══════════════════════════════════════════════════════════════════════
+// MIC PERMISSION CHECK
+// ═══════════════════════════════════════════════════════════════════════
+async function checkMicPerm() {
+  try {
+    const p = await navigator.permissions.query({ name: 'microphone' });
+    if (p.state === 'granted') { micGranted = true; document.getElementById('permBanner').classList.add('hidden'); }
+    else if (p.state === 'denied') { document.getElementById('permBanner').classList.remove('hidden'); setStatus('error','Mic blocked'); }
+    else document.getElementById('permBanner').classList.remove('hidden');
+    p.onchange = () => {
+      if (p.state === 'granted') { micGranted = true; document.getElementById('permBanner').classList.add('hidden'); showToast('✓ Microphone access granted!'); }
+      else if (p.state === 'denied') { document.getElementById('permBanner').classList.remove('hidden'); setStatus('error','Mic blocked'); }
+    };
+  } catch(e) { document.getElementById('permBanner').classList.remove('hidden'); }
+}
+ 
+// ═══════════════════════════════════════════════════════════════════════
+// INIT — wait for TF.js then train
+// ═══════════════════════════════════════════════════════════════════════
+window.addEventListener('load', async () => {
+  // Check TF.js loaded
+  if (typeof tf === 'undefined') {
+    setStatus('error', 'TF.js failed to load');
+    document.getElementById('chipText').textContent = 'TF.js error';
+    addMsg('TensorFlow.js failed to load. Please check your internet connection and reload.', 'assistant');
+    return;
+  }
+  setStatus('training', 'TF.js loaded — starting training…');
+  document.getElementById('chipText').textContent = 'Training…';
+  // Small delay so layout renders before heavy training
+  await new Promise(r => setTimeout(r, 200));
+  await train();
+});
+</script>
+
+</body>
+</html>
+ 
